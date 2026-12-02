@@ -49,6 +49,52 @@ enum TextCleaner {
             && lineBreaks(rewrite) <= lineBreaks(original)
     }
 
+    // MARK: - Alphabets
+
+    /// Any Greek letter: Greek and Coptic (U+0370–U+03FF) or Greek Extended (U+1F00–U+1FFF). Polish wording
+    /// is for English only, so a dictation with any Greek in it, mixed Greek and English included, is typed
+    /// exactly as recognized.
+    static func containsGreek(_ s: String) -> Bool {
+        s.unicodeScalars.contains { (0x0370...0x03FF).contains($0.value) || (0x1F00...0x1FFF).contains($0.value) }
+    }
+
+    /// Blocks whose letters are Latin or Greek (accented and extended forms, ligatures, fullwidth and
+    /// mathematical letters, letter-like symbols).
+    private static let latinOrGreekLetters: [ClosedRange<UInt32>] = [
+        0x0000...0x02FF,     // Basic Latin, Latin-1, Latin Extended-A and -B, IPA, modifier letters
+        0x0370...0x03FF,     // Greek and Coptic
+        0x1D00...0x1DBF,     // phonetic extensions
+        0x1E00...0x1FFF,     // Latin Extended Additional, Greek Extended
+        0x2070...0x209F,     // superscript and subscript letters
+        0x2100...0x214F,     // letter-like symbols
+        0x2C60...0x2C7F,     // Latin Extended-C
+        0xA720...0xA7FF,     // Latin Extended-D
+        0xAB30...0xAB6F,     // Latin Extended-E
+        0xFB00...0xFB06,     // Latin ligatures
+        0xFF21...0xFF3A, 0xFF41...0xFF5A,   // fullwidth Latin
+        0x1D400...0x1D7FF,   // mathematical letters
+    ]
+
+    /// A letter from an alphabet other than Latin or Greek (Cyrillic, for example). Digits, punctuation,
+    /// symbols, emoji and combining accents are not letters, so they never count.
+    static func hasLettersOutsideLatinAndGreek(_ s: String) -> Bool {
+        s.unicodeScalars.contains { scalar in
+            switch scalar.properties.generalCategory {
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter:
+                return !latinOrGreekLetters.contains { $0.contains(scalar.value) }
+            default:
+                return false
+            }
+        }
+    }
+
+    /// Parakeet sometimes answers quiet or mumbled speech in another alphabet (mostly Cyrillic). Its results
+    /// are typed only if every letter is Latin or Greek. Whisper is never held back: it's the engine for
+    /// Telugu, Hindi and the other languages Parakeet doesn't cover.
+    static func wrongAlphabet(_ raw: String, engine: Engine) -> Bool {
+        engine == .parakeet && hasLettersOutsideLatinAndGreek(raw)
+    }
+
     private static func capitalizeSentences(_ s: String) -> String {
         guard !s.isEmpty else { return s }
         var out = ""

@@ -6,7 +6,7 @@
 #   ./build.sh dmg        build + make ~/Desktop/LocalFlow-unnotarized.dmg to check the disk image
 #   ./build.sh notarize   build + notarize with Apple (keychain profile "LocalFlow") + staple + zip and dmg
 # The zip holds the app alone (it downloads the speech model on first launch); the dmg's app carries the
-# default speech model inside, so a new install has nothing to download.
+# default speech model and the polish model inside, so a new install has nothing to download.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -104,31 +104,44 @@ make_dmg() {
   codesign --force --sign "$IDENTITY" --timestamp "$2"
   ls -la "$2"
 }
-# The disk image's app: the same app plus the default speech model in Contents/Resources/models, re-signed.
-# The model is the file pinned in ModelManager.swift, fetched once into build/models and checked against
-# its pinned SHA-256 every time. Made before the plain app is stapled, so it carries no stale ticket.
+# The disk image's app: the same app plus the speech model and the polish model in Contents/Resources/models,
+# re-signed. The models are the files pinned in ModelManager.swift, fetched once into build/models and checked
+# against their pinned SHA-256 every time. Made before the plain app is stapled, so it carries no stale ticket.
 BIG=build/dmg/LocalFlow.app
-bundled_app() {
-  local url sha file
-  url=$(grep -o 'https://huggingface.co/ggml-org/parakeet-GGUF/resolve/[^"]*' Sources/LocalFlow/ModelManager.swift)
-  sha=$(sed -n '/static let parakeet/,/sha256:/p' Sources/LocalFlow/ModelManager.swift | grep -o '[0-9a-f]\{64\}')
+# fetch_model <name>: the file pinned as `static let <name>` in ModelManager.swift, checked; prints its path.
+fetch_model() {
+  local block url sha file
+  block=$(sed -n "/static let $1 = ModelInfo(/,/sha256:/p" Sources/LocalFlow/ModelManager.swift)
+  url=$(echo "$block" | grep -o 'https://huggingface.co/[^"]*')
+  sha=$(echo "$block" | grep -o '[0-9a-f]\{64\}')
+  [ -n "$url" ] && [ -n "$sha" ] || { echo "ERROR: no pinned URL and SHA-256 for $1 in ModelManager.swift" >&2; exit 1; }
   file=$(basename "$url")
   mkdir -p build/models
   if ! echo "$sha  build/models/$file" | shasum -a 256 -c -s 2>/dev/null; then
-    echo "downloading $file..."
-    curl -fL --proto '=https' --proto-redir '=https' -o "build/models/$file.part" "$url"
+    echo "downloading $file..." >&2
+    curl -fL --proto '=https' --proto-redir '=https' -o "build/models/$file.part" "$url" >&2
     mv "build/models/$file.part" "build/models/$file"
   fi
-  echo "$sha  build/models/$file" | shasum -a 256 -c -s || { echo "ERROR: $file does not match its pinned SHA-256"; exit 1; }
+  echo "$sha  build/models/$file" | shasum -a 256 -c -s || { echo "ERROR: $file does not match its pinned SHA-256" >&2; exit 1; }
+  echo "build/models/$file"
+}
+bundled_app() {
+  local speech polish
+  speech=$(fetch_model parakeet)
+  polish=$(fetch_model polish)
   rm -rf build/dmg
   mkdir -p build/dmg
   cp -R "$APP" build/dmg/
   mkdir -p "$BIG/Contents/Resources/models"
-  cp -c "build/models/$file" "$BIG/Contents/Resources/models/"
-  cp Resources/MODEL-NOTICE.txt "$BIG/Contents/Resources/models/NOTICE.txt"   # the model's CC BY 4.0 credit
+  cp -c "$speech" "$polish" "$BIG/Contents/Resources/models/"
+  # Readable by every account on the Mac, like the rest of the bundle (a download is saved owner-only).
+  chmod 644 "$BIG/Contents/Resources/models/"*
+  # The models' credits (CC BY 4.0, Apache 2.0) and the Apache 2.0 licence text the Qwen model ships with.
+  cp Resources/MODEL-NOTICE.txt "$BIG/Contents/Resources/models/NOTICE.txt"
+  cp Resources/MODEL-LICENSE-Qwen2.5.txt "$BIG/Contents/Resources/models/LICENSE-Qwen2.5.txt"
   sign --entitlements Resources/LocalFlow.entitlements "$BIG"
   codesign --verify --deep --strict "$BIG"
-  du -sh "$BIG" | awk '{print "built " $2 " with the speech model (" $1 ")"}'
+  du -sh "$BIG" | awk '{print "built " $2 " with the speech and polish models (" $1 ")"}'
 }
 for lib in "$FW"/*; do sign "$lib"; done
 sign --entitlements Resources/LocalFlow.entitlements "$APP"

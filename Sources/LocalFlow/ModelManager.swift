@@ -108,10 +108,10 @@ final class ModelManager: NSObject, URLSessionDownloadDelegate {
         guard digest == info.sha256 else { throw fail("checksum mismatch") }
     }
 
-    /// The app in the disk image carries the default speech model, so a new install has nothing to download.
-    /// It's copied into the models folder (an APFS clone: instant, no extra disk) and from then on treated
-    /// like a downloaded copy: checked before every load, and kept when the app is later updated from the
-    /// small zip, which has no model inside.
+    /// The app in the disk image carries the default speech model and the polish model, so a new install has
+    /// nothing to download. Each is copied into the models folder (an APFS clone: instant, no extra disk) and
+    /// from then on treated like a downloaded copy: checked before every load, and kept when the app is later
+    /// updated from the small zip, which has no models inside. A copy already in the folder is never replaced.
     static func installBundled(_ info: ModelInfo) {
         let fm = FileManager.default
         let dest = Settings.modelsDir.appendingPathComponent(info.fileName)
@@ -127,7 +127,8 @@ final class ModelManager: NSObject, URLSessionDownloadDelegate {
             Log.info("model: \(info.fileName) copied from the app bundle")
         } catch {
             try? fm.removeItem(at: partial)
-            Log.info("model: couldn't copy the bundled \(info.fileName) (\(error.localizedDescription)); it loads from the bundle")
+            // Speech models then load from the bundle (with the same check); polish wording offers the download.
+            Log.info("model: couldn't copy the bundled \(info.fileName) (\(error.localizedDescription))")
         }
     }
 

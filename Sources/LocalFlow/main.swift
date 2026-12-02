@@ -7,6 +7,9 @@ let args = CommandLine.arguments
 if args.count >= 4, args[1] == "--verify-model" {
     CLI.runVerify(kind: args[2], path: args[3])
 }
+if args.count >= 2, args[1] == "--self-test" {
+    CLI.runSelfTest()
+}
 if args.count >= 3, args[1] == "--polish" {
     CLI.runPolish(text: args[2])
 }

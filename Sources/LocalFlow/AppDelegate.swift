@@ -80,6 +80,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             FileManager.default.fileExists(atPath: Settings.modelsDir.appendingPathComponent($0.fileName).path)
         }
         ModelManager.installBundled(.parakeet)
+        // The polish model too, unless an IT profile switched the feature off (polishFeature = false).
+        if Settings.shared.polishFeature { ModelManager.installBundled(.polish) }
         if freshInstall, !UserDefaults.standard.bool(forKey: "loginItemDefaulted") {
             do { try SMAppService.mainApp.register() } catch { Log.info("launch at login failed: \(error)") }
             UserDefaults.standard.set(true, forKey: "loginItemDefaulted")
@@ -179,7 +181,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showSetup() { setup.show() }
 
     @objc private func downloadPolishModel() {
-        // "Enable polish wording — download model": the click is the opt-in, so polish is on once it arrives.
+        // "Enable polish wording (English), download model": shown when the models folder has no polish model
+        // (the zip's app carries none, or the copy failed its check). The click also turns polish on, in case
+        // the user had turned it off.
         Settings.shared.polishEnabled = true
         ModelManager.shared.download(model: ModelInfo.polish)
         flash("Downloading polish model (\(ModelInfo.polish.sizeMB) MB)…", seconds: 2.5)
@@ -307,14 +311,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !s.polishFeature {
             // parked feature: no menu entry
         } else if s.polishModelPath() != nil {
-            let title = polishLoading ? "Polish wording (local AI) — loading…" : "Polish wording (local AI)"
+            let title = polishLoading ? "Polish wording (English, local AI), loading…" : "Polish wording (English, local AI)"
             addToggle(title, s.polishEnabled, #selector(togglePolish))
         } else if let f = downloadFractions[ModelInfo.polish.fileName] {
             let item = NSMenuItem(title: "Downloading polish model… \(Int(f * 100))%", action: nil, keyEquivalent: "")
             item.isEnabled = false
             menu.addItem(item)
         } else {
-            addAction("Enable polish wording — download model (\(ModelInfo.polish.sizeMB) MB)…", #selector(downloadPolishModel))
+            addAction("Enable polish wording (English), download model (\(ModelInfo.polish.sizeMB) MB)…", #selector(downloadPolishModel))
         }
         addToggle("Remove filler words (um, uh)", s.removeFillers, #selector(toggleFillers))
         addToggle("Smart spacing before inserted text", s.smartSpacing, #selector(toggleSpacing))
@@ -675,15 +679,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let raw = engine.transcribe(samples, language: language)
             let ms = Int(Date().timeIntervalSince(t0) * 1000)
             var text = TextCleaner.clean(raw, removeFillers: removeFillers)
+            let wrongAlphabet = TextCleaner.wrongAlphabet(raw, engine: engine.kind)
             var polishNote = ""
-            if usePolish, let polisher = self.polisher, !text.isEmpty {
-                DispatchQueue.main.async { self.overlay.show(.loading, message: "Polishing") }
-                let t1 = Date()
-                if let better = polisher.polish(text) {
-                    polishNote = ", polished in \(Int(Date().timeIntervalSince(t1) * 1000)) ms"
-                    text = better
+            if usePolish, !wrongAlphabet, let polisher = self.polisher, !text.isEmpty {
+                if !Polisher.applies(to: text) {
+                    // English only: Greek, or Greek mixed with English, is typed exactly as recognized.
+                    polishNote = ", polish skipped (Greek)"
                 } else {
-                    polishNote = ", polish skipped"
+                    DispatchQueue.main.async { self.overlay.show(.loading, message: "Polishing") }
+                    let t1 = Date()
+                    if let better = polisher.polish(text) {
+                        polishNote = ", polished in \(Int(Date().timeIntervalSince(t1) * 1000)) ms"
+                        text = better
+                    } else {
+                        polishNote = ", polish skipped"
+                    }
                 }
             }
             DispatchQueue.main.async {
@@ -703,6 +713,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // Read the switch now, not when recording stopped: if it was turned off (and the log wiped)
                 // while this dictation was processing, its text must not be written back.
                 let detail = Settings.shared.verboseLog ? ": \(text) [raw: \(raw)]" : " (\(text.count) chars)"
+                // A Parakeet result with letters outside the Latin and Greek alphabets is a misheard clip,
+                // not words to type: nothing is typed or kept.
+                if wrongAlphabet {
+                    Log.info("\(summary); letters outside the Latin and Greek alphabets: not typed\(detail)")
+                    self.flash("Didn't catch that, try again", seconds: 1.5)
+                    return
+                }
                 Log.info("\(summary)\(detail)")
                 if text.isEmpty {
                     self.flash("Didn't catch that", seconds: 1.2)

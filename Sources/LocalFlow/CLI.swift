@@ -21,6 +21,55 @@ enum CLI {
         }
     }
 
+    /// `LocalFlow --self-test`: sample strings through the checks that decide what is polished and typed, and
+    /// the polish default. Offline; loads no model.
+    static func runSelfTest() -> Never {
+        var failed = 0, total = 0
+        func check(_ name: String, _ got: Bool, _ want: Bool, _ sample: String) {
+            total += 1
+            if got != want { failed += 1 }
+            print("\(got == want ? "PASS" : "FAIL")  \(name): \(got)  \(sample)")
+        }
+        // Polish wording is for English only: any Greek letter keeps the dictation as recognized.
+        let polish: [(String, Bool)] = [
+            ("can you send me the report by friday", true),
+            ("Café déjà vu, naïve résumé at 5 pm 🙂 #42 €30", true),
+            ("καλημέρα μπορείς να μου στείλεις το τιμολόγιο", false),
+            ("send the invoice to Γιάννης tomorrow", false),
+            ("ἀλήθεια (Greek Extended)", false),
+        ]
+        for (text, want) in polish { check("polish applies", Polisher.applies(to: text), want, text) }
+        // Parakeet results with letters outside Latin and Greek are not typed; Whisper's always are.
+        let typed: [(String, Engine, Bool)] = [
+            ("Hello world, it's 5:30. OK? 100% ✓ 🎉 «quotes» – ½ °C", .parakeet, false),
+            ("Καλημέρα σας, send it today", .parakeet, false),
+            ("Zürich, Łódź, Ærøskøbing, Đorđe, ﬁnal, ｆｕｌｌ", .parakeet, false),
+            ("Привет, как дела", .parakeet, true),
+            ("Hello мир", .parakeet, true),
+            ("你好", .parakeet, true),
+            ("తెలుగు లో మాట్లాడండి", .parakeet, true),
+            ("తెలుగు లో మాట్లాడండి", .whisper, false),
+            ("नमस्ते", .whisper, false),
+            ("Привет, как дела", .whisper, false),
+        ]
+        for (raw, engine, want) in typed {
+            check("held back (\(engine.rawValue))", TextCleaner.wrongAlphabet(raw, engine: engine), want, raw)
+        }
+        // Polish default: on unless turned off in the menu; the feature switch overrides both.
+        let defaults: [(Bool, Bool?, Bool, String)] = [
+            (true, nil, true, "never set"),
+            (true, false, false, "turned off in the menu"),
+            (true, true, true, "turned on in the menu"),
+            (false, nil, false, "polishFeature = false"),
+            (false, true, false, "polishFeature = false, turned on"),
+        ]
+        for (feature, stored, want, label) in defaults {
+            check("polish on", Settings.polishOn(feature: feature, stored: stored), want, label)
+        }
+        print(failed == 0 ? "all \(total) checks passed" : "\(failed) of \(total) checks FAILED")
+        exit(failed == 0 ? 0 : 1)
+    }
+
     static func runPolish(text: String) -> Never {
         EngineLoader.quietLogs()
         EngineLoader.loadBackends()
@@ -59,6 +108,9 @@ enum CLI {
         print("audio: \(String(format: "%.2f", Double(samples.count) / AudioRecorder.sampleRate)) s, transcribed in \(ms) ms")
         print("raw:     \(raw)")
         print("cleaned: \(cleaned.replacingOccurrences(of: "\n", with: "⏎"))")
+        if TextCleaner.wrongAlphabet(raw, engine: engineKind) {
+            print("the app would not type this: letters outside the Latin and Greek alphabets")
+        }
         engine = nil // free Metal buffers before the process exits
         exit(0)
     }

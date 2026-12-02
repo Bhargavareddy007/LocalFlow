@@ -1,4 +1,6 @@
-ggml-parakeet-tdt-0.6b-v3-q8_0.bin
+Model files in this folder
+
+ggml-parakeet-tdt-0.6b-v3-q8_0.bin  (speech recognition)
 
 Parakeet TDT 0.6B v3, by NVIDIA
 https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
@@ -11,3 +13,18 @@ Included in LocalFlow unchanged from ggml-org's file
 
 Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
+
+
+qwen2.5-1.5b-instruct-q4_k_m.gguf  (polish wording)
+
+Qwen2.5-1.5B-Instruct, GGUF q4_k_m
+Copyright 2024 Alibaba Cloud
+https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF
+
+Included in LocalFlow unchanged from the Qwen team's file
+(SHA-256 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e).
+
+Licensed under the Apache License, Version 2.0. The full licence text is in
+LICENSE-Qwen2.5.txt next to this file, and at
+http://www.apache.org/licenses/LICENSE-2.0
+Distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.

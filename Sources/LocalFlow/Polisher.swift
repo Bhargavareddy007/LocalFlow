@@ -65,8 +65,13 @@ final class Polisher {
         if let m = model { llama_model_free(m) }
     }
 
+    /// Polish wording is for English dictations: any Greek letter, mixed Greek and English included, and the
+    /// text is typed exactly as recognized.
+    static func applies(to text: String) -> Bool { !TextCleaner.containsGreek(text) }
+
     /// Returns the polished text, or nil when the model output looks untrustworthy (caller keeps the original).
     func polish(_ text: String) -> String? {
+        guard Polisher.applies(to: text) else { return nil }
         guard let ctx = ctx, let model = model, let vocab = vocab, let sampler = sampler else { return nil }
         let words = text.split(whereSeparator: { $0 == " " || $0 == "\n" }).count
         guard words >= 3 else { return nil }

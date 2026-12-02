@@ -108,14 +108,19 @@ final class Settings {
         get { d.object(forKey: "smartSpacing") as? Bool ?? true }
         set { d.set(newValue, forKey: "smartSpacing") }
     }
-    /// Gate for the "polish wording" feature (menu entry + model download).
+    /// Gate for the "polish wording" feature (menu entry, copying the bundled model, download and loading).
     /// On by default; hide with: defaults write com.bhargava.localflow polishFeature -bool false
-    var polishFeature: Bool { d.object(forKey: "polishFeature") as? Bool ?? true }
-    /// Off until the user turns it on in the menu, even when the polish model is already downloaded.
+    /// (or a managed preference, which the user can't override).
+    var polishFeature: Bool { stored("polishFeature") ?? true }
+    /// On unless the user turned it off in the menu (0.2.2 to 0.2.5 had it off until turned on). Only the menu
+    /// writes this key, so a missing key means the user never chose, and an explicit "off" is kept.
     var polishEnabled: Bool {
-        get { polishFeature && d.bool(forKey: "polishEnabled") }
+        get { Settings.polishOn(feature: polishFeature, stored: stored("polishEnabled")) }
         set { d.set(newValue, forKey: "polishEnabled") }
     }
+    static func polishOn(feature: Bool, stored: Bool?) -> Bool { feature && (stored ?? true) }
+    /// nil when the key isn't set; otherwise read the way `defaults` writes it (a boolean, or YES/NO, 1/0).
+    private func stored(_ key: String) -> Bool? { d.object(forKey: key) == nil ? nil : d.bool(forKey: key) }
     /// Writes dictated text to the log. Lives only in memory: it can be switched on from the menu and nowhere
     /// else, ends when the app quits, and the menu-bar icon turns orange while it's on. Not a preference,
     /// so another process can't turn it on with `defaults write`.
@@ -143,13 +148,20 @@ final class Settings {
         set { d.set(newValue, forKey: "tapToLock") }
     }
 
-    /// The polishing language model: only the pinned file name.
-    func polishModelPath() -> String? { pinnedPath(ModelInfo.polish) }
+    /// The polishing language model: only the pinned file name, and only in the user's models folder. The copy
+    /// inside the disk image's app is cloned there at launch (ModelManager.installBundled) and never loaded in
+    /// place, because loading it means cloning the file next to it (ModelManager.openVerified) and a file that
+    /// fails its check is renamed: neither may happen inside the signed app. No copy here = the menu offers the
+    /// download.
+    func polishModelPath() -> String? {
+        let p = Settings.modelsDir.appendingPathComponent(ModelInfo.polish.fileName).path
+        return FileManager.default.fileExists(atPath: p) ? p : nil
+    }
 
     /// The engine's model: only the pinned file name. Other files in the folder are never loaded.
     func modelPath(for engine: Engine) -> String? { pinnedPath(ModelInfo.info(for: engine)) }
 
-    /// The pinned file in the user's models folder or bundled inside the app. It's read into memory and
+    /// The pinned speech model in the user's models folder or bundled inside the app. It's read into memory and
     /// checked against its pinned size and SHA-256, and the engine loads those bytes (ModelManager.readVerified).
     private func pinnedPath(_ info: ModelInfo) -> String? {
         var dirs = [Settings.modelsDir]
